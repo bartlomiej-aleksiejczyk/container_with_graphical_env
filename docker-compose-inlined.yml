@@ -1,0 +1,68 @@
+services:
+  xfce-rdp:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM ubuntu:24.04
+        ENV DEBIAN_FRONTEND=noninteractive LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+        SHELL ["/bin/bash","-o","pipefail","-c"]
+
+        # Base GUI + RDP
+        RUN apt-get update && apt-get install -y --no-install-recommends \
+              xfce4 xfce4-terminal xrdp xorgxrdp dbus-x11 dbus \
+              sudo locales tzdata ca-certificates curl nano less \
+          && rm -rf /var/lib/apt/lists/*
+
+        # Locale
+        RUN sed -i 's/^# \(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen \
+         && locale-gen && update-locale LANG=en_US.UTF-8
+
+        # Inline entrypoint
+        COPY <<'EOF' /usr/local/bin/entrypoint.sh
+        #!/usr/bin/env bash
+        set -euo pipefail
+        USERNAME="${USERNAME:-appuser}"
+        PASSWORD="${PASSWORD:-ChangeMe123}"
+        USER_UID="${UID:-1000}"
+        USER_GID="${GID:-1000}"
+        TZ="${TZ:-UTC}"
+
+        ln -snf "/usr/share/zoneinfo/$TZ" /etc/localtime || true
+        echo "$TZ" > /etc/timezone || true
+
+        getent group "$USER_GID" >/dev/null || groupadd -g "$USER_GID" "$USERNAME" || true
+        id -u "$USERNAME" >/dev/null 2>&1 || useradd -m -s /bin/bash -u "$USER_UID" -g "$USER_GID" "$USERNAME"
+        echo "$USERNAME:$PASSWORD" | chpasswd
+        usermod -aG sudo "$USERNAME" || true
+
+        USER_HOME="$(getent passwd "$USERNAME" | cut -d: -f6)"
+        mkdir -p "$USER_HOME"; chown -R "$USERNAME:$USER_GID" "$USER_HOME"
+        [[ -f "$USER_HOME/.xsession" ]] || echo startxfce4 > "$USER_HOME/.xsession"
+        chown "$USERNAME:$USER_GID" "$USER_HOME/.xsession"
+
+        mkdir -p /var/run/dbus; dbus-daemon --system --fork || true
+        adduser xrdp ssl-cert || true 2>/dev/null || true
+
+        /usr/sbin/xrdp-sesman --nodaemon &
+        exec /usr/sbin/xrdp --nodaemon
+        EOF
+        RUN chmod +x /usr/local/bin/entrypoint.sh
+
+        EXPOSE 3389
+        ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+
+    container_name: xfce-rdp
+    environment:
+      - USERNAME=appuser       # change me
+      - PASSWORD=ChangeMe123   # change me
+      - UID=1000
+      - GID=1000
+      - TZ=Europe/Warsaw
+    ports:
+      - "3389:3389"
+    volumes:
+      - xfce_home:/home
+    restart: unless-stopped
+
+volumes:
+  xfce_home:
