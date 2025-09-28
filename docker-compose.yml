@@ -1,0 +1,23 @@
+services:
+  xfce-rdp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: xfce-rdp
+    environment:
+      # Change these!
+      - USERNAME=appuser
+      - PASSWORD=ChangeMe123
+      - UID=1000
+      - GID=1000
+      - TZ=Europe/Warsaw
+    ports:
+      - "3389:3389"   # RDP
+    volumes:
+      # Persist user home between restarts/upgrades
+      - xfce_home:/home
+    restart: unless-stopped
+
+volumes:
+  xfce_home:
+c
